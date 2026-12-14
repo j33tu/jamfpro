@@ -225,40 +225,51 @@ jobs:
           PKG_DISPLAY_NAME="driver-${{ needs.parse_config.outputs.printer_name }}.pkg"
           echo "PKG_DISPLAY_NAME=$PKG_DISPLAY_NAME" >> "$GITHUB_ENV"
 
+          PAYLOAD=$(jq -n --arg pkg "$PKG_DISPLAY_NAME" \
+            '{packageName: $pkg, fileName: $pkg, categoryId: "-1", priority: 3}')
+
           curl -fsS -X POST "$JAMF_BASE_URL/api/v1/packages" \
             -H "Authorization: Bearer $JAMF_TOKEN" \
             -H "Content-Type: application/json" \
-            -d "{\"packageName\":\"$PKG_DISPLAY_NAME\",\"fileName\":\"$PKG_DISPLAY_NAME\",\"categoryId\":\"-1\",\"priority\":3}"
+            -d "$PAYLOAD"
 
       - name: Create Printer Object
         run: |
           set -euo pipefail
-          ESCAPED_PPD=$(python3 -c '
-import html, sys
-data = open("./printer.ppd", "r", encoding="utf-8", errors="replace").read()
-sys.stdout.write(html.escape(data, quote=True))
-')
+          python3 - <<'EOF'
+          import html
+
+          with open("./printer.ppd", "r", encoding="utf-8", errors="replace") as f:
+              ppd_text = f.read()
+
+          with open("./escaped_ppd.txt", "w", encoding="utf-8") as out:
+              out.write(html.escape(ppd_text, quote=True))
+          EOF
+
+          ESCAPED_PPD=$(cat ./escaped_ppd.txt)
 
           PRINTER_NAME="${{ needs.parse_config.outputs.printer_name }}"
           if [ "${{ needs.parse_config.outputs.instance_type }}" == "DEV" ]; then
             PRINTER_NAME="$PRINTER_NAME [DEV]"
           fi
 
-          ESCAPED_NAME=$(python3 -c 'import html, sys; sys.stdout.write(html.escape(sys.argv[1], quote=True))' "$PRINTER_NAME")
-          ESCAPED_CATEGORY=$(python3 -c 'import html, sys; sys.stdout.write(html.escape(sys.argv[1], quote=True))' "${{ needs.parse_config.outputs.category }}")
-          ESCAPED_URI=$(python3 -c 'import html, sys; sys.stdout.write(html.escape(sys.argv[1], quote=True))' "lpd://${{ needs.parse_config.outputs.printer_ip }}")
+          ESCAPED_NAME=$(python3 -c 'import html, sys; print(html.escape(sys.argv[1], quote=True), end="")' "$PRINTER_NAME")
+          ESCAPED_CATEGORY=$(python3 -c 'import html, sys; print(html.escape(sys.argv[1], quote=True), end="")' "${{ needs.parse_config.outputs.category }}")
+          ESCAPED_URI=$(python3 -c 'import html, sys; print(html.escape(sys.argv[1], quote=True), end="")' "lpd://${{ needs.parse_config.outputs.printer_ip }}")
 
-          PRINTER_XML="<printer>
+          cat <<EOF > ./printer.xml
+          <printer>
             <name>$ESCAPED_NAME</name>
             <category>$ESCAPED_CATEGORY</category>
             <uri>$ESCAPED_URI</uri>
             <ppd_contents>$ESCAPED_PPD</ppd_contents>
-          </printer>"
+          </printer>
+          EOF
 
           curl -fsS -X POST "$JAMF_BASE_URL/JSSResource/printers/id/0" \
             -H "Authorization: Bearer $JAMF_TOKEN" \
             -H "Content-Type: application/xml" \
-            -d "$PRINTER_XML"
+            --data-binary @./printer.xml
 
       - name: Create Deployment Policy
         run: |
@@ -271,11 +282,12 @@ sys.stdout.write(html.escape(data, quote=True))
             PRINTER_REF_NAME="$PRINTER_REF_NAME [DEV]"
           fi
 
-          ESCAPED_POLICY=$(python3 -c 'import html, sys; sys.stdout.write(html.escape(sys.argv[1], quote=True))' "$POLICY_NAME")
-          ESCAPED_PRINTER_REF=$(python3 -c 'import html, sys; sys.stdout.write(html.escape(sys.argv[1], quote=True))' "$PRINTER_REF_NAME")
-          ESCAPED_GROUP=$(python3 -c 'import html, sys; sys.stdout.write(html.escape(sys.argv[1], quote=True))' "${{ needs.parse_config.outputs.target_group }}")
+          ESCAPED_POLICY=$(python3 -c 'import html, sys; print(html.escape(sys.argv[1], quote=True), end="")' "$POLICY_NAME")
+          ESCAPED_PRINTER_REF=$(python3 -c 'import html, sys; print(html.escape(sys.argv[1], quote=True), end="")' "$PRINTER_REF_NAME")
+          ESCAPED_GROUP=$(python3 -c 'import html, sys; print(html.escape(sys.argv[1], quote=True), end="")' "${{ needs.parse_config.outputs.target_group }}")
 
-          POLICY_XML="<policy>
+          cat <<EOF > ./policy.xml
+          <policy>
             <general>
               <name>$ESCAPED_POLICY</name>
               <enabled>true</enabled>
@@ -304,9 +316,10 @@ sys.stdout.write(html.escape(data, quote=True))
                 <make_default>${{ needs.parse_config.outputs.make_default }}</make_default>
               </printer>
             </printers>
-          </policy>"
+          </policy>
+          EOF
 
           curl -fsS -X POST "$JAMF_BASE_URL/JSSResource/policies/id/0" \
             -H "Authorization: Bearer $JAMF_TOKEN" \
             -H "Content-Type: application/xml" \
-            -d "$POLICY_XML"
+            --data-binary @./policy.xml
