@@ -1,7 +1,7 @@
 {
     "printer_name": "Xerox-B1025-Office",
     "printer_ip": "192.168.1.120",
-    "driver_url": "https://download.support.xerox.com/pub/drivers/ALB80XX/drivers/macOS13/en_GB/XeroxDrivers_5.19.3_2562.dmg",
+    "driver_url": "<verified-current-xerox-macos-driver-url>",
     "category": "Infrastructure",
     "make_default": false,
     "dev_target_group": "Testing-Macs-Dev",
